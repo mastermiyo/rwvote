@@ -1,0 +1,7 @@
+{
+ "name":"rebirth-vote",
+ "main":"worker.js",
+ "compatibility_date":"2025-12-01",
+ "assets":{"directory":"./public","binding":"ASSETS","run_worker_first":["/api"]},
+ "observability":{"enabled":false}
+}

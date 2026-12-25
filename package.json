@@ -1,0 +1,1 @@
+{"name":"quorum-polls","private":true,"type":"module","scripts":{"start":"node local.js","dev":"node local.js","test":"node --test test.js","deploy":"wrangler deploy"},"dependencies":{"jose":"^6.1.0"},"devDependencies":{"wrangler":"^4.50.0"}}
