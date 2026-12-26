@@ -5,8 +5,8 @@
   "scripts": {
     "start": "node local.js",
     "dev": "node local.js",
-    "build": "node --check core.js && node --check firestore-store.js && node --check local.js && node --check worker.js && node --check public/app.js",
-    "lint": "node --check core.js && node --check firestore-store.js && node --check local.js && node --check worker.js && node --check public/app.js && eslint firestore.rules",
+    "build": "node --check core.js && node --check firebase-config.js && node --check firestore-store.js && node --check local.js && node --check worker.js && node --check public/app.js",
+    "lint": "node --check core.js && node --check firebase-config.js && node --check firestore-store.js && node --check local.js && node --check worker.js && node --check public/app.js && eslint firestore.rules",
     "test": "node --test test.js",
     "deploy": "wrangler deploy"
   },

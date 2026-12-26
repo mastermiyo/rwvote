@@ -2,9 +2,13 @@ import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import {PRIMARY_ADMIN} from './core.js'
+import {DEFAULT_FIREBASE_CONFIG} from './firebase-config.js'
 import {createFirestoreClient,handleQuorumApi} from './firestore-store.js'
 
-const firebaseConfig=JSON.parse(await readFile(new URL('./firebase-applet-config.json',import.meta.url),'utf8'))
+let firebaseConfig=DEFAULT_FIREBASE_CONFIG
+try{
+ firebaseConfig={...DEFAULT_FIREBASE_CONFIG,...JSON.parse(await readFile(new URL('./firebase-applet-config.json',import.meta.url),'utf8'))}
+}catch{}
 const PROJECT_ID=process.env.PROJECT||firebaseConfig.projectId
 const APP_ID=process.env.APP_ID||firebaseConfig.appId
 const WEB_KEY=process.env.WEB_KEY||firebaseConfig.apiKey

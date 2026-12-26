@@ -164,7 +164,11 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Authorized director management (Primary Administrator only)
  if(action==='directors.list'){
   const user=await requirePrimaryAdmin()
-  const rows=await store.runQuery({from:[{collectionId:'directors'}],limit:200},user.token)
+  const rows=await store.runQuery({
+   from:[{collectionId:'directors'}],
+   where:{fieldFilter:{field:{fieldPath:'email'},op:'GREATER_THAN',value:{stringValue:''}}},
+   limit:200
+  },user.token)
   const items=rows
    .map(r=>({id:r.id,email:r.data.email,name:r.data.name||'',createdAt:r.data.createdAt||null}))
    .sort((a,b)=>a.email.localeCompare(b.email))
@@ -197,7 +201,11 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Poll Archive
  if(action==='history'){
   const user=await requireDirector()
-  const rows=await store.runQuery({from:[{collectionId:'polls'}],limit:100},user.token)
+  const rows=await store.runQuery({
+   from:[{collectionId:'polls'}],
+   where:{fieldFilter:{field:{fieldPath:'ownerId'},op:'GREATER_THAN',value:{stringValue:''}}},
+   limit:100
+  },user.token)
   const items=rows.map(({id:pid,data:p})=>({
    id:pid,
    title:p.title,
@@ -291,7 +299,11 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Delete Poll (Primary Admin retention cleanup)
  if(action==='delete'){
   const user=await requirePrimaryAdmin()
-  const guardRows=await store.runQuery({from:[{collectionId:'entries'}],limit:500},user.token,`guards/${id}`).catch(()=>[])
+  const guardRows=await store.runQuery({
+   from:[{collectionId:'entries'}],
+   where:{fieldFilter:{field:{fieldPath:'pollId'},op:'EQUAL',value:{stringValue:id}}},
+   limit:500
+  },user.token,`guards/${id}`).catch(()=>[])
   for(const g of guardRows){
    await store.deleteDoc(`guards/${id}/entries/${g.id}`,user.token)
   }
