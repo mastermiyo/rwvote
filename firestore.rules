@@ -1,6 +1,314 @@
 rules_version = '2';
 service cloud.firestore {
- match /databases/{database}/documents {
-  match /{document=**} { allow read, write: if false; }
- }
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isValidPollId(id) { return id is string && id.size() == 32 && id.matches('^[a-f0-9]{32}$'); }
+    function isValidDigestId(id) { return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$'); }
+    function isValidUid(uid) { return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isValidEmail(email) { return email is string && email.size() >= 5 && email.size() <= 160 && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'); }
+
+    function directorKey(email) {
+      return hashing.sha256(email.lower().toUtf8()).toHexString().lower();
+    }
+
+    function isSignedInGoogle() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 160
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedInGoogle()
+        && request.auth.token.email.lower() == 'rebirth.worshippers@gmail.com';
+    }
+
+    function isAuthorizedDirector() {
+      return isPrimaryAdmin() || (
+        isSignedInGoogle()
+        && exists(/databases/$(database)/documents/directors/$(directorKey(request.auth.token.email)))
+      );
+    }
+
+    function isPollOpen(pollId) {
+      return exists(/databases/$(database)/documents/pollStatus/$(pollId))
+        && get(/databases/$(database)/documents/pollStatus/$(pollId)).data.closed == false
+        && request.time.toMillis() < get(/databases/$(database)/documents/pollStatus/$(pollId)).data.end;
+    }
+
+    function isPollClosed(pollId) {
+      return exists(/databases/$(database)/documents/pollStatus/$(pollId))
+        && (
+          get(/databases/$(database)/documents/pollStatus/$(pollId)).data.closed == true
+          || request.time.toMillis() >= get(/databases/$(database)/documents/pollStatus/$(pollId)).data.end
+        );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidDirector(data) {
+      return data.keys().hasAll(['email', 'name', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'addedBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.email == data.email.lower()
+        && data.name is string && data.name.size() <= 120
+        && isValidUid(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestionList(questions) {
+      return questions is list
+        && questions.size() >= 1 && questions.size() <= 40
+        && questions[0] is map
+        && questions[0].keys().hasAll(['name', 'options'])
+        && questions[0].keys().hasOnly(['name', 'options'])
+        && questions[0].name is string && questions[0].name.size() >= 1 && questions[0].name.size() <= 180
+        && questions[0].options is list && questions[0].options.size() >= 2 && questions[0].options.size() <= 12
+        && questions[0].options[0] is string && questions[0].options[0].size() >= 1 && questions[0].options[0].size() <= 90;
+    }
+
+    function isValidPoll(data) {
+      return data.keys().hasAll(['id', 'title', 'ownerId', 'category', 'sensitive', 'policy', 'end', 'closed', 'questionCount', 'questions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'ownerId', 'category', 'sensitive', 'policy', 'end', 'closed', 'questionCount', 'questions', 'createdAt', 'updatedAt'])
+        && isValidPollId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidUid(data.ownerId)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 70
+        && data.sensitive is bool
+        && data.policy in ['strict', 'shared', 'repeat']
+        && data.end is int && data.end > 0
+        && data.closed is bool
+        && data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 40
+        && isValidQuestionList(data.questions)
+        && data.questions.size() == data.questionCount
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPollStatus(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'end', 'closed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'end', 'closed', 'createdAt', 'updatedAt'])
+        && isValidPollId(data.id)
+        && isValidUid(data.ownerId)
+        && data.end is int && data.end > 0
+        && data.closed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPollConfig(data) {
+      return data.keys().hasAll(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinHash', 'createdAt', 'updatedAt'])
+        && isValidPollId(data.pollId)
+        && isValidUid(data.ownerId)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 70
+        && data.sensitive is bool
+        && data.targets is list && data.targets.size() >= 1 && data.targets.size() <= 40
+        && data.targets[0] is int && data.targets[0] >= 0 && data.targets[0] < 12
+        && data.quotas is list && data.quotas.size() >= 1 && data.quotas.size() <= 40
+        && data.quotas.size() == data.targets.size()
+        && data.quotas[0] is int && data.quotas[0] >= 1 && data.quotas[0] <= 100
+        && data.pinHash is string && data.pinHash.size() >= 32 && data.pinHash.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTally(data) {
+      return data.keys().hasAll(['pollId', 'ownerId', 'total', 'counts', 'updatedAt'])
+        && data.keys().hasOnly(['pollId', 'ownerId', 'total', 'counts', 'updatedAt'])
+        && isValidPollId(data.pollId)
+        && isValidUid(data.ownerId)
+        && data.total is int && data.total >= 0 && data.total <= 4000
+        && data.counts is map && data.counts.size() >= 1 && data.counts.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuard(data, pollId) {
+      return data.keys().hasAll(['pollId', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['pollId', 'kind', 'createdAt'])
+        && data.pollId == pollId
+        && data.kind in ['device', 'ip']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPinAttempts(data) {
+      return data.keys().hasAll(['pollId', 'ownerId', 'attempts', 'updatedAt'])
+        && data.keys().hasOnly(['pollId', 'ownerId', 'attempts', 'updatedAt'])
+        && isValidPollId(data.pollId)
+        && isValidUid(data.ownerId)
+        && data.attempts is list && data.attempts.size() <= 20
+        && (data.attempts.size() == 0 || data.attempts[0] is int)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Authorized directors allowlist (managed exclusively by primary admin)
+    match /directors/{directorId} {
+      allow get: if isValidDigestId(directorId) && (
+        isPrimaryAdmin()
+        || (isSignedInGoogle() && directorKey(request.auth.token.email) == directorId)
+      );
+      allow list: if isPrimaryAdmin() && resource.data.email is string;
+      allow create: if isPrimaryAdmin()
+        && isValidDigestId(directorId)
+        && isValidDirector(incoming())
+        && directorId == directorKey(incoming().email)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isPrimaryAdmin()
+        && isValidDigestId(directorId)
+        && resource.data.email != 'rebirth.worshippers@gmail.com';
+    }
+
+    // Public ballot definition (readable via link only while open; archive readable by directors)
+    match /polls/{pollId} {
+      allow get: if isValidPollId(pollId) && (
+        isAuthorizedDirector()
+        || (resource != null && resource.data.closed == false && request.time.toMillis() < resource.data.end)
+      );
+      allow list: if isAuthorizedDirector() && resource.data.ownerId is string;
+      allow create: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPoll(incoming())
+        && incoming().id == pollId
+        && incoming().ownerId == request.auth.uid
+        && incoming().closed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/pollStatus/$(pollId))
+        && existsAfter(/databases/$(database)/documents/pollConfigs/$(pollId))
+        && existsAfter(/databases/$(database)/documents/tallies/$(pollId))
+        && existsAfter(/databases/$(database)/documents/pinAttempts/$(pollId));
+      allow update: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPoll(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().closed == false
+        && incoming().closed == true
+        && incoming().end <= existing().end
+        && (existing().ownerId == request.auth.uid || isPrimaryAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['closed', 'end', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/pollStatus/$(pollId)).data.closed == true;
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId);
+    }
+
+    // Minimal poll lifecycle status (no title/questions/counts)
+    match /pollStatus/{pollId} {
+      allow get: if isValidPollId(pollId);
+      allow list: if false;
+      allow create: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPollStatus(incoming())
+        && incoming().id == pollId
+        && incoming().ownerId == request.auth.uid
+        && incoming().closed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/polls/$(pollId));
+      allow update: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPollStatus(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().closed == false
+        && incoming().closed == true
+        && incoming().end <= existing().end
+        && (existing().ownerId == request.auth.uid || isPrimaryAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['closed', 'end', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/polls/$(pollId)).data.closed == true;
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId);
+    }
+
+    // Restricted quota targets and hashed four-digit results code
+    match /pollConfigs/{pollId} {
+      allow get: if isAuthorizedDirector() && isValidPollId(pollId);
+      allow list: if false;
+      allow create: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPollConfig(incoming())
+        && incoming().pollId == pollId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/polls/$(pollId));
+      allow update: if false;
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId);
+    }
+
+    // Aggregate counters ONLY — unreadable by everyone until poll closes
+    match /tallies/{pollId} {
+      allow get: if isAuthorizedDirector() && isValidPollId(pollId) && isPollClosed(pollId);
+      allow list: if false;
+      allow create: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidTally(incoming())
+        && incoming().pollId == pollId
+        && incoming().ownerId == request.auth.uid
+        && incoming().total == 0
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/polls/$(pollId));
+      allow update: if isValidPollId(pollId)
+        && isValidTally(incoming())
+        && incoming().pollId == existing().pollId
+        && incoming().ownerId == existing().ownerId
+        && incoming().total == existing().total + 1
+        && incoming().total <= 4000
+        && incoming().counts.size() == existing().counts.size()
+        && incoming().counts.keys().hasOnly(existing().counts.keys())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['total', 'counts', 'updatedAt'])
+        && isPollOpen(pollId);
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId);
+    }
+
+    // Write-once HMAC-SHA256 duplicate-prevention markers (zero reads/updates)
+    match /guards/{pollId}/entries/{digestId} {
+      allow get, update: if false;
+      allow list: if isPrimaryAdmin() && isValidPollId(pollId) && resource.data.pollId == pollId;
+      allow create: if isValidPollId(pollId)
+        && isValidDigestId(digestId)
+        && isValidGuard(incoming(), pollId)
+        && incoming().createdAt == request.time
+        && isPollOpen(pollId);
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId) && isValidDigestId(digestId);
+    }
+
+    // Rolling failed results code attempts (5 guesses per 15 minutes)
+    match /pinAttempts/{pollId} {
+      allow get: if isAuthorizedDirector() && isValidPollId(pollId);
+      allow list: if false;
+      allow create: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPinAttempts(incoming())
+        && incoming().pollId == pollId
+        && incoming().ownerId == request.auth.uid
+        && incoming().attempts.size() == 0
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/polls/$(pollId));
+      allow update: if isAuthorizedDirector()
+        && isValidPollId(pollId)
+        && isValidPinAttempts(incoming())
+        && incoming().pollId == existing().pollId
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['attempts', 'updatedAt']);
+      allow delete: if isPrimaryAdmin() && isValidPollId(pollId);
+    }
+  }
 }

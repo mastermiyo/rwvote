@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "Director": {
+      "title": "Director",
+      "description": "Authorized director allowlist entry managed exclusively by the primary administrator (rebirth.worshippers@gmail.com). Document ID is the lowercase SHA-256 hex digest of the director email.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Normalized lowercase Google email address of the authorized director."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional display label for the director."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the primary administrator who added this director."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the director was added."
+        }
+      },
+      "required": ["email", "name", "addedBy", "createdAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Public ballot structure visible only via its unguessable 32-hex link while open, and to authorized directors in the archive. Contains no quotas, targets, counts, or PIN hashes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$",
+          "description": "Unguessable 128-bit lowercase hex poll identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Poll display title."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the director who created the poll."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 70,
+          "description": "Poll subject category or custom label."
+        },
+        "sensitive": {
+          "type": "boolean",
+          "description": "When true, quota status and early closure require the four-digit results code."
+        },
+        "policy": {
+          "type": "string",
+          "enum": ["strict", "shared", "repeat"],
+          "description": "Duplicate-voting protection mode."
+        },
+        "end": {
+          "type": "integer",
+          "description": "Closing timestamp in epoch milliseconds."
+        },
+        "closed": {
+          "type": "boolean",
+          "description": "True once the poll has been closed early by its creator."
+        },
+        "questionCount": {
+          "type": "integer",
+          "description": "Number of questions in the poll (1 to 40)."
+        },
+        "questions": {
+          "type": "array",
+          "description": "List of questions with name (1..180 chars) and options (2..12 strings, each 1..90 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the poll was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "ownerId",
+        "category",
+        "sensitive",
+        "policy",
+        "end",
+        "closed",
+        "questionCount",
+        "questions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PollStatus": {
+      "title": "PollStatus",
+      "description": "Minimal lifecycle status document used to enforce open/closed state without exposing poll titles or questions after closure.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "end": {
+          "type": "integer",
+          "description": "Closing timestamp in epoch milliseconds."
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "end", "closed", "createdAt", "updatedAt"]
+    },
+    "PollConfig": {
+      "title": "PollConfig",
+      "description": "Restricted organizer-only configuration holding target option indexes, required quota percentages, and HMAC-SHA256 digest of the four-digit results code.",
+      "type": "object",
+      "properties": {
+        "pollId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 70
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "targets": {
+          "type": "array",
+          "description": "Target option index (integer) per question, bounded 1..40."
+        },
+        "quotas": {
+          "type": "array",
+          "description": "Required whole-number percentage (1..100) per question, bounded 1..40."
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "description": "HMAC-SHA256 base64 digest of the four-digit results code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pollId",
+        "ownerId",
+        "category",
+        "sensitive",
+        "targets",
+        "quotas",
+        "pinHash",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Tally": {
+      "title": "Tally",
+      "description": "Aggregate ballot counters only. Never stores individual ballots, voter names, emails, or IP addresses. Unreadable until poll closes.",
+      "type": "object",
+      "properties": {
+        "pollId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total submitted ballots (0 to 4000)."
+        },
+        "counts": {
+          "type": "object",
+          "description": "Nested map of questionIndex -> optionIndex -> integer count."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pollId", "ownerId", "total", "counts", "updatedAt"]
+    },
+    "Guard": {
+      "title": "Guard",
+      "description": "Write-once keyed digest marker preventing duplicate browser or IP submissions without storing raw cookies, IPs, or ballot choices.",
+      "type": "object",
+      "properties": {
+        "pollId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["device", "ip"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pollId", "kind", "createdAt"]
+    },
+    "PinAttempts": {
+      "title": "PinAttempts",
+      "description": "Rolling 15-minute failed results code attempt timestamps used to lock out brute-force guesses after 5 failures.",
+      "type": "object",
+      "properties": {
+        "pollId": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "attempts": {
+          "type": "array",
+          "description": "List of epoch millisecond timestamps for failed PIN guesses (max 20)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pollId", "ownerId", "attempts", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/directors/{directorId}": {
+      "schema": { "$ref": "#/entities/Director" },
+      "description": "Authorized director emails managed by the primary administrator."
+    },
+    "/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/Poll" },
+      "description": "Poll ballot metadata readable via link while open and by authorized directors in the archive."
+    },
+    "/pollStatus/{pollId}": {
+      "schema": { "$ref": "#/entities/PollStatus" },
+      "description": "Open/closed status timestamps enforcing closure without exposing poll details."
+    },
+    "/pollConfigs/{pollId}": {
+      "schema": { "$ref": "#/entities/PollConfig" },
+      "description": "Restricted quota targets, percentages, and hashed four-digit results code."
+    },
+    "/tallies/{pollId}": {
+      "schema": { "$ref": "#/entities/Tally" },
+      "description": "Aggregate option counts only, strictly unreadable until poll closure."
+    },
+    "/guards/{pollId}/entries/{digestId}": {
+      "schema": { "$ref": "#/entities/Guard" },
+      "description": "Write-once HMAC-SHA256 duplicate-prevention markers for device cookie and network IP."
+    },
+    "/pinAttempts/{pollId}": {
+      "schema": { "$ref": "#/entities/PinAttempts" },
+      "description": "Failed results code attempt log enforcing 5-guess per 15-minute lockout."
+    }
+  }
+}

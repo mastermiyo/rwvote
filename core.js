@@ -1,45 +1,67 @@
-const valid=(ok,msg='Check your entries.',status=400)=>{if(!ok)throw Object.assign(Error(msg),{status})}
-const text=(v,n=180)=>{valid(typeof v==='string'&&v.trim()&&v.length<=n);return v.trim()}
-const random=()=>crypto.randomUUID().replaceAll('-','')
-function code(){
+export const PRIMARY_ADMIN='rebirth.worshippers@gmail.com'
+export const types=['Director or board','Shared account holder','Resolution','Team selection','Event','Miscellaneous','Custom']
+export const valid=(ok,msg='Check your entries.',status=400)=>{if(!ok)throw Object.assign(Error(msg),{status})}
+export const text=(v,n=180)=>{valid(typeof v==='string'&&v.trim()&&v.length<=n);return v.trim()}
+export const random=()=>crypto.randomUUID().replaceAll('-','')
+export const isPollId=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)
+export const isEmail=v=>typeof v==='string'&&v.trim().length>=5&&v.trim().length<=160&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim())
+export function code(){
  let x
  do{x=crypto.getRandomValues(new Uint16Array(1))[0]}while(x>=60000)
  return String(x%10000).padStart(4,'0')
 }
-async function digest(secret,value){
+export async function digest(secret,value){
  const enc=new TextEncoder()
  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(value)))))
 }
-function outcome(q,total){
+export async function digestHex(secret,value){
+ const enc=new TextEncoder()
+ const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+ return [...new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('')
+}
+export async function sha256Hex(value){
+ const enc=new TextEncoder()
+ const buf=await crypto.subtle.digest('SHA-256',enc.encode(String(value).trim().toLowerCase()))
+ return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+}
+export function outcome(q,total){
  return total>0&&q.count[q.target]*100>=q.quota*total?'Quota reached':'Quota unreached'
 }
-const types=['Director or board','Shared account holder','Resolution','Team selection','Event','Miscellaneous','Custom']
+export function outcomeFromCounts(counts,target,quota,total){
+ return total>0&&(counts[target]||0)*100>=quota*total?'Quota reached':'Quota unreached'
+}
+export function validateCreatePayload(b){
+ valid(Number.isInteger(b.hours)&&b.hours>=1&&b.hours<=720,'Duration must be 1 to 720 hours.')
+ valid(['strict','shared','repeat'].includes(b.policy),'Choose a valid voting limit.')
+ valid(Array.isArray(b.questions)&&b.questions.length>=1&&b.questions.length<=40,'Add 1 to 40 questions.')
+ valid(types.includes(b.type),'Choose a valid subject.')
+ const category=b.type==='Custom'?text(b.custom,70):b.type
+ const sensitive=types.slice(0,2).includes(b.type)||b.protect===true
+ const title=text(b.title,120)
+ const questions=b.questions.map(q=>{
+  valid(Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=12,'Each question needs 2 to 12 options.')
+  const options=q.options.map(v=>text(v,90))
+  valid(new Set(options.map(o=>o.toLowerCase())).size===options.length,'Each option must be different.')
+  valid(Number.isInteger(q.target)&&q.target>=0&&q.target<options.length,'Choose the target answer.')
+  valid(Number.isInteger(q.quota)&&q.quota>=1&&q.quota<=100,'Set a quota from 1 to 100.')
+  return {name:text(q.name,180),options,target:q.target,quota:q.quota}
+ })
+ return {title,category,sensitive,policy:b.policy,hours:b.hours,questions}
+}
 export async function api(b,{db,secret,owner,ip,device,challenge,now=Date.now}){
  const {action,id}=b
  if(action==='history')return {items:(await db.list(await owner())).map(({title,end,id})=>({title,end,id})).sort((a,b)=>b.end-a.end)}
  if(action==='create'){
   const uid=await owner(),key=random(),pin=code()
-  valid(Number.isInteger(b.hours)&&b.hours>=1&&b.hours<=720)
-  valid(['strict','shared','repeat'].includes(b.policy))
-  valid(Array.isArray(b.questions)&&b.questions.length>=1&&b.questions.length<=40)
-  valid(types.includes(b.type))
-  const category=b.type==='Custom'?text(b.custom,70):b.type
-  const sensitive=types.slice(0,2).includes(b.type)||b.protect===true
-  const questions=b.questions.map(q=>{
-   valid(Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=12)
-   const options=q.options.map(v=>text(v,90))
-   valid(new Set(options.map(o=>o.toLowerCase())).size===options.length,'Each option must be different.')
-   valid(Number.isInteger(q.target)&&q.target>=0&&q.target<options.length,'Choose the target answer.')
-   valid(Number.isInteger(q.quota)&&q.quota>=1&&q.quota<=100,'Set a quota from 1 to 100.')
-   return {name:text(q.name),options,target:q.target,quota:q.quota,count:options.map(()=>0)}
-  })
-  const poll={category,sensitive,id:key,title:text(b.title,120),owner:uid,end:now()+b.hours*3600000,questions,policy:b.policy,
+  const spec=validateCreatePayload(b)
+  const questions=spec.questions.map(q=>({...q,count:q.options.map(()=>0)}))
+  const poll={category:spec.category,sensitive:spec.sensitive,id:key,title:spec.title,owner:uid,end:now()+spec.hours*3600000,questions,policy:spec.policy,
    pin:await digest(secret,key+':pin:'+pin),guards:[],total:0,attempts:[]}
   valid(await db.put(key,poll,null),'Please retry.',409)
   return {id:key,pin,end:poll.end}
  }
- valid(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'Invalid poll link.',404)
+ valid(isPollId(id),'Invalid poll link.',404)
  if(action==='cast')await challenge()
  const uid=['close','summary','details'].includes(action)?await owner():null
  for(let retry=0;retry<7;retry++){
