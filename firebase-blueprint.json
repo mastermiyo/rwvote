@@ -177,11 +177,18 @@
           "type": "array",
           "description": "Required whole-number percentage (1..100) per question, bounded 1..40."
         },
+        "pinSalt": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$",
+          "description": "Random per-poll 128-bit hex salt for hashing the four-digit results code."
+        },
         "pinHash": {
           "type": "string",
           "minLength": 32,
           "maxLength": 128,
-          "description": "HMAC-SHA256 base64 digest of the four-digit results code."
+          "description": "PBKDF2-SHA-256 base64 digest of the four-digit results code using pinSalt."
         },
         "createdAt": {
           "type": "string",
@@ -199,6 +206,7 @@
         "sensitive",
         "targets",
         "quotas",
+        "pinSalt",
         "pinHash",
         "createdAt",
         "updatedAt"

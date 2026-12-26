@@ -6,8 +6,8 @@ import {
  isPollId,
  isEmail,
  code,
- digest,
- digestHex,
+ hashPin,
+ guardDigest,
  sha256Hex,
  outcomeFromCounts,
  validateCreatePayload
@@ -132,7 +132,7 @@ export function createFirestoreClient({projectId,databaseId='(default)',getServi
  return {docName,getDoc,runQuery,commit,deleteDoc,createDoc}
 }
 
-export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators=[],ip,device,challenge,now=Date.now}){
+export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,device,challenge,now=Date.now}){
  valid(b&&typeof b==='object','Invalid request.')
  const {action,id}=b
 
@@ -143,7 +143,7 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
   const email=user.email.toLowerCase()
   const isPrimary=email===PRIMARY_ADMIN
   if(isPrimary||allowedList.has(email))return {...user,email,isPrimary,role:isPrimary?'primary_admin':'director'}
-  const dKey=await sha256Hex(email)
+  const dKey=await sha256Hex(email.trim().toLowerCase())
   const doc=await store.getDoc(`directors/${dKey}`,user.token)
   if(doc.exists&&doc.data?.email===email)return {...user,email,isPrimary:false,role:'director'}
   throw Object.assign(Error(`Signed in as ${email}, which is not authorized to manage polls.`),{status:403})
@@ -216,8 +216,9 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
   const spec=validateCreatePayload(b)
   const key=random()
   const pin=code()
+  const pinSalt=random()
   const end=now()+spec.hours*3600000
-  const pinHash=await digest(secret,key+':pin:'+pin)
+  const pinHash=await hashPin(key,pin,pinSalt)
   const publicQuestions=spec.questions.map(({name,options})=>({name,options}))
   const targets=spec.questions.map(q=>q.target)
   const quotas=spec.questions.map(q=>q.quota)
@@ -259,7 +260,7 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
    {
     update:{
      name:store.docName(`pollConfigs/${key}`),
-     fields:encodeFields({pollId:key,ownerId:user.uid,category:spec.category,sensitive:spec.sensitive,targets,quotas,pinHash})
+     fields:encodeFields({pollId:key,ownerId:user.uid,category:spec.category,sensitive:spec.sensitive,targets,quotas,pinSalt,pinHash})
     },
     updateTransforms:[{fieldPath:'createdAt',...REQUEST_TIME_VALUE},{fieldPath:'updatedAt',...REQUEST_TIME_VALUE}],
     currentDocument:{exists:false}
@@ -349,7 +350,7 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
   const writes=[]
   if(p.policy!=='repeat'){
    valid(device,'Enable cookies and reopen the link.')
-   const devDigest=await digestHex(secret,id+':device:'+device)
+   const devDigest=await guardDigest(id,'device',device)
    writes.push({
     update:{name:store.docName(`guards/${id}/entries/${devDigest}`),fields:encodeFields({pollId:id,kind:'device'})},
     updateTransforms:[{fieldPath:'createdAt',...REQUEST_TIME_VALUE}],
@@ -357,7 +358,7 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
    })
    if(p.policy==='strict'){
     valid(ip,'Unable to verify your network.',403)
-    const ipDigest=await digestHex(secret,id+':ip:'+ip)
+    const ipDigest=await guardDigest(id,'ip',ip)
     writes.push({
      update:{name:store.docName(`guards/${id}/entries/${ipDigest}`),fields:encodeFields({pollId:id,kind:'ip'})},
      updateTransforms:[{fieldPath:'createdAt',...REQUEST_TIME_VALUE}],
@@ -428,7 +429,7 @@ export async function handleQuorumApi(b,{store,secret,authenticate,extraCreators
   const existingAttempts=Array.isArray(attDoc.data?.attempts)?attDoc.data.attempts:[]
   const recent=existingAttempts.filter(t=>typeof t==='number'&&t>current-900000)
   valid(recent.length<5,'Too many attempts. Try again in 15 minutes.',429)
-  const expected=await digest(secret,id+':pin:'+pin)
+  const expected=await hashPin(id,pin,cfg.pinSalt)
   if(expected!==cfg.pinHash){
    const next=[...recent,current].slice(-20)
    await store.commit([{

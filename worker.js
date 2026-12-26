@@ -30,7 +30,7 @@ export default {
   const send=(obj,status=200)=>Response.json(obj,{status,headers})
   if(url.pathname!=='/api')return env.ASSETS.fetch(req)
   try{
-   if(!env.APP_ID||!env.PROJECT||!env.PEPPER||env.PEPPER.length<32||!env.SERVICE_ACCOUNT||!env.TURNSTILE_SECRET||!env.SITE_KEY||!env.WEB_KEY){
+   if(!env.APP_ID||!env.PROJECT||!env.SERVICE_ACCOUNT||!env.TURNSTILE_SECRET||!env.SITE_KEY||!env.WEB_KEY){
     return send({error:'Setup incomplete. Contact the poll organiser.'},503)
    }
    const databaseId=env.DATABASE_ID||'(default)'
@@ -90,7 +90,7 @@ export default {
     getServiceToken:()=>bearer(env)
    })
 
-   return send(await handleQuorumApi(b,{store,secret:env.PEPPER,authenticate,extraCreators,ip,device,challenge}))
+   return send(await handleQuorumApi(b,{store,authenticate,extraCreators,ip,device,challenge}))
   }catch(e){
    return send({error:e.status?e.message:'Service unavailable. Please try again.'},e.status||503)
   }

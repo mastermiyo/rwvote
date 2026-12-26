@@ -1,4 +1,4 @@
-# Quorum | Rebirth Vote
+# Vote by Rebirth
 
 Standalone link polls for vote.rebirthworship.org. This repository contains no real ballots, member directory, credentials or mailing integrations.
 

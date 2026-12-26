@@ -1,4 +1,4 @@
-# Quorum Security Specification
+# Vote by Rebirth Security Specification
 
 ## Data Invariants
 1. **Primary Administrator Identity**: Only a verified Google sign-in (`email_verified == true`, `sign_in_provider == 'google.com'`) matching `rebirth.worshippers@gmail.com` may add or remove authorized directors or delete polls.

@@ -10,20 +10,19 @@ export function code(){
  do{x=crypto.getRandomValues(new Uint16Array(1))[0]}while(x>=60000)
  return String(x%10000).padStart(4,'0')
 }
-export async function digest(secret,value){
- const enc=new TextEncoder()
- const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
- return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(value)))))
-}
-export async function digestHex(secret,value){
- const enc=new TextEncoder()
- const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
- return [...new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('')
-}
 export async function sha256Hex(value){
  const enc=new TextEncoder()
- const buf=await crypto.subtle.digest('SHA-256',enc.encode(String(value).trim().toLowerCase()))
+ const buf=await crypto.subtle.digest('SHA-256',enc.encode(String(value)))
  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+}
+export async function hashPin(pollId,pin,salt){
+ const enc=new TextEncoder()
+ const key=await crypto.subtle.importKey('raw',enc.encode(`${pollId}:pin:${pin}`),'PBKDF2',false,['deriveBits'])
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:50000},key,256)
+ return btoa(String.fromCharCode(...new Uint8Array(bits)))
+}
+export async function guardDigest(pollId,kind,value){
+ return sha256Hex(`${pollId}:${kind}:${value}`)
 }
 export function outcome(q,total){
  return total>0&&q.count[q.target]*100>=q.quota*total?'Quota reached':'Quota unreached'
@@ -49,15 +48,15 @@ export function validateCreatePayload(b){
  })
  return {title,category,sensitive,policy:b.policy,hours:b.hours,questions}
 }
-export async function api(b,{db,secret,owner,ip,device,challenge,now=Date.now}){
+export async function api(b,{db,owner,ip,device,challenge,now=Date.now}){
  const {action,id}=b
  if(action==='history')return {items:(await db.list(await owner())).map(({title,end,id})=>({title,end,id})).sort((a,b)=>b.end-a.end)}
  if(action==='create'){
-  const uid=await owner(),key=random(),pin=code()
+  const uid=await owner(),key=random(),pin=code(),pinSalt=random()
   const spec=validateCreatePayload(b)
   const questions=spec.questions.map(q=>({...q,count:q.options.map(()=>0)}))
   const poll={category:spec.category,sensitive:spec.sensitive,id:key,title:spec.title,owner:uid,end:now()+spec.hours*3600000,questions,policy:spec.policy,
-   pin:await digest(secret,key+':pin:'+pin),guards:[],total:0,attempts:[]}
+   pinSalt,pin:await hashPin(key,pin,pinSalt),guards:[],total:0,attempts:[]}
   valid(await db.put(key,poll,null),'Please retry.',409)
   return {id:key,pin,end:poll.end}
  }
@@ -84,7 +83,7 @@ export async function api(b,{db,secret,owner,ip,device,challenge,now=Date.now}){
     valid(typeof b.pin==='string'&&/^\d{4}$/.test(b.pin),'Enter four digits.')
     p.attempts=p.attempts.filter(t=>t>now()-900000)
     valid(p.attempts.length<5,'Too many attempts. Try again in 15 minutes.',429)
-    wrong=(await digest(secret,id+':pin:'+b.pin))!==p.pin
+    wrong=(await hashPin(id,b.pin,p.pinSalt))!==p.pin
     if(wrong)p.attempts.push(now())
    }
    if(!wrong){
@@ -98,10 +97,10 @@ export async function api(b,{db,secret,owner,ip,device,challenge,now=Date.now}){
    const tags=[]
    if(p.policy!=='repeat'){
     valid(device,'Enable cookies and reopen the link.')
-    tags.push(await digest(secret,id+':device:'+device))
+    tags.push(await guardDigest(id,'device',device))
     if(p.policy==='strict'){
      valid(ip,'Unable to verify your network.',403)
-     tags.push(await digest(secret,id+':ip:'+ip))
+     tags.push(await guardDigest(id,'ip',ip))
     }
     valid(!tags.some(t=>p.guards.includes(t)),'A ballot was already received from this browser or network.',409)
    }

@@ -121,7 +121,7 @@ function home(){
  <h1>Every vote<br>counts<span style="color:var(--blue)">.</span></h1>
  <p>Open a timed poll, share one link and see where the group stands. Voters don’t need an account.</p>
  <button id="entry">Organizer sign-in &nbsp; ↗</button>
- <p class="hint">Here to vote? Open the link your organizer shared.</p></div>
+ <p class="hint">Organizer sign-in must use <strong>${esc(config.primaryAdmin)}</strong> (or a director authorized by Rebirth).<br>Here to vote? Open the link your organizer shared.</p></div>
  <svg viewBox="0 0 480 510" aria-hidden="true"><rect width="480" height="510" rx="27" fill="#3038ec"/>
  <g transform="rotate(-13 240 260)">
  ${[3,2,1,0].map(i=>'<rect x="96" y="'+(85+i*21)+'" width="288" height="285" rx="30" stroke="#151938" stroke-width="4" fill="'+['#dafa68','#fff','#b4b4ff','#171b39'][i]+'"/>').join('')}
@@ -134,9 +134,9 @@ function showUnauthorized(email,message){
  nav.innerHTML='<button class="light" id="switch-acct">Sign out</button>'
  bind($('#switch-acct'),signOutUser)
  show(`<div class="eyebrow">Access restricted</div><h1>Not authorized</h1>
- <div class="panel"><p>${esc(message||`${email} is not on the authorized directors list.`)}</p>
- <p class="hint">Sign in as the primary administrator (${esc(config.primaryAdmin)}) or an approved director.</p>
- <button id="retry-login">Use another Google account</button></div>`)
+ <div class="panel"><p>${esc(message||`${email} is not authorized to sign in as an organizer.`)}</p>
+ <p class="hint">Organizer sign-in requires <strong>${esc(config.primaryAdmin)}</strong> or an approved director account.</p>
+ <button id="retry-login">Sign in with ${esc(config.primaryAdmin)}</button></div>`)
  bind($('#retry-login'),async()=>{
   if(auth)await F.signOut(auth)
   await login(historyPage)
@@ -147,7 +147,7 @@ async function login(next){
  await initFirebase()
  if(!auth.currentUser){
   const provider=new F.GoogleAuthProvider()
-  provider.setCustomParameters({prompt:'select_account'})
+  provider.setCustomParameters({prompt:'select_account',login_hint:config.primaryAdmin})
   await F.signInWithPopup(auth,provider)
  }
  try{
@@ -274,7 +274,7 @@ function share(id){
 
 function sharing(id){
  bind($('#copy'),async()=>{await navigator.clipboard.writeText(address(id));say('Link copied')})
- if($('#share'))bind($('#share'),()=>navigator.share({title:'Vote',url:address(id)}))
+ if($('#share'))bind($('#share'),()=>navigator.share({title:'Vote by Rebirth',url:address(id)}))
 }
 
 function countdown(end,now,done){

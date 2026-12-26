@@ -11,7 +11,7 @@ async function setup(options={}){
   async put(id,p,v){if((current?.version??null)!==v)return false;current={data:structuredClone(p),version:(v||0)+1};return true},
   async list(){return [current.data]}
  }
- const ctx={owner:async()=>'owner',secret:'testing',device:'dev',ip:'net',challenge:async()=>{},db,now:()=>clock}
+ const ctx={owner:async()=>'owner',device:'dev',ip:'net',challenge:async()=>{},db,now:()=>clock}
  const {id,pin}=await api({...data,...options},ctx)
  const run=(action,extras={},context={})=>api({action,id,...extras},{...ctx,...context})
  const vote=(i=0,answers=[0,0])=>run('cast',{answers},{ip:'ip'+i,device:'d'+i})
@@ -142,7 +142,6 @@ function makeMockFirestoreStore(){
 function makeCtx(store,{user=null,clockRef={t:1000},extraCreators=[],ip='1.2.3.4',device='d1',challenge=async()=>{}}={}){
  return {
   store,
-  secret:'unit-test-pepper-value-at-least-32-chars',
   extraCreators,
   ip,
   device,
@@ -200,10 +199,11 @@ test('Firestore atomic poll lifecycle, duplicate safeguards, protected director 
  assert.match(created.id,/^[a-f0-9]{32}$/)
  assert.match(created.pin,/^\d{4}$/)
 
- // All 5 docs exist atomically with zero JSON.stringify blobs or raw IPs
+ // All 5 docs exist atomically with per-poll salt and zero JSON.stringify blobs or raw IPs
  assert.equal(store.docs.has(`polls/${created.id}`),true)
  assert.equal(store.docs.has(`pollStatus/${created.id}`),true)
  assert.equal(store.docs.has(`pollConfigs/${created.id}`),true)
+ assert.match(store.docs.get(`pollConfigs/${created.id}`).pinSalt,/^[a-f0-9]{32}$/)
  assert.equal(store.docs.has(`tallies/${created.id}`),true)
  assert.equal(store.docs.has(`pinAttempts/${created.id}`),true)
 

@@ -106,8 +106,8 @@ service cloud.firestore {
     }
 
     function isValidPollConfig(data) {
-      return data.keys().hasAll(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinHash', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinHash', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinSalt', 'pinHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pollId', 'ownerId', 'category', 'sensitive', 'targets', 'quotas', 'pinSalt', 'pinHash', 'createdAt', 'updatedAt'])
         && isValidPollId(data.pollId)
         && isValidUid(data.ownerId)
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 70
@@ -117,6 +117,7 @@ service cloud.firestore {
         && data.quotas is list && data.quotas.size() >= 1 && data.quotas.size() <= 40
         && data.quotas.size() == data.targets.size()
         && data.quotas[0] is int && data.quotas[0] >= 1 && data.quotas[0] <= 100
+        && isValidPollId(data.pinSalt)
         && data.pinHash is string && data.pinHash.size() >= 32 && data.pinHash.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;

@@ -1,6 +1,5 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
-import {randomBytes} from 'node:crypto'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import {PRIMARY_ADMIN} from './core.js'
 import {createFirestoreClient,handleQuorumApi} from './firestore-store.js'
@@ -14,12 +13,6 @@ const DATABASE_ID=process.env.DATABASE_ID||firebaseConfig.firestoreDatabaseId||'
 const SITE_KEY=process.env.SITE_KEY||''
 const TURNSTILE_SECRET=process.env.TURNSTILE_SECRET||''
 const EXTRA_CREATORS=(process.env.CREATORS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)
-
-// Use configured PEPPER; fall back to an ephemeral runtime secret only if unset locally.
-const PEPPER=process.env.PEPPER||randomBytes(32).toString('hex')
-if(!process.env.PEPPER){
- console.warn('[Quorum] PEPPER is not set in environment; generated a temporary runtime secret. Set PEPPER in Secrets/env so four-digit results codes persist across server restarts.')
-}
 
 const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'))
 const store=createFirestoreClient({projectId:PROJECT_ID,databaseId:DATABASE_ID})
@@ -104,7 +97,7 @@ createServer(async(req,res)=>{
     }
    }
 
-   const result=await handleQuorumApi(body,{store,secret:PEPPER,authenticate,extraCreators:EXTRA_CREATORS,ip,device,challenge})
+   const result=await handleQuorumApi(body,{store,authenticate,extraCreators:EXTRA_CREATORS,ip,device,challenge})
    return res.end(JSON.stringify(result))
   }
 
@@ -120,5 +113,5 @@ createServer(async(req,res)=>{
   res.end(JSON.stringify({error:e.status?e.message:(e instanceof SyntaxError?'Invalid JSON request.':'Service unavailable. Please try again.')}))
  }
 }).listen(Number(process.env.PORT)||3000,'0.0.0.0',()=>{
- console.log(`Quorum server listening on http://0.0.0.0:${Number(process.env.PORT)||3000} (Firestore DB: ${DATABASE_ID})`)
+ console.log(`Vote by Rebirth server listening on http://0.0.0.0:${Number(process.env.PORT)||3000} (Firestore DB: ${DATABASE_ID})`)
 })
