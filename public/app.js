@@ -389,7 +389,9 @@ try{
  await initFirebase()
  if(location.hash)await ballot(location.hash.slice(1))
  else if(auth?.currentUser){
-  try{session=await request('session');renderNav();await historyPage()}
-  catch{showUnauthorized(auth.currentUser.email)}
+  try{session=await request('session')}
+  catch(err){showUnauthorized(auth.currentUser.email,err.message);throw null}
+  renderNav()
+  await historyPage()
  }else home()
-}catch(e){show('<h2>'+esc(e.message)+'</h2>')}
+}catch(e){if(e)show('<h2>'+esc(e.message)+'</h2>')}

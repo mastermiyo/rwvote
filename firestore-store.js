@@ -60,9 +60,10 @@ export function decodeDoc(doc){
  return out
 }
 
-function docError(status,json,fallback='Database error.'){
+function docError(status,json,fallback='Database error.',context=''){
  const msg=json?.error?.message||''
  const codeName=json?.error?.status||''
+ if(status>=400)console.error(`[Vote by Rebirth] Firestore ${status} ${codeName} (${context}): ${msg.slice(0,200)}`)
  if(status===429||codeName==='RESOURCE_EXHAUSTED'||msg.includes('Quota exceeded'))return Object.assign(Error('Firestore daily quota exceeded. Please try again after midnight Pacific.'),{status:429,code:codeName})
  if(status===403||codeName==='PERMISSION_DENIED')return Object.assign(Error('Access denied.'),{status:403,code:codeName})
  if(status===409||codeName==='ALREADY_EXISTS'||codeName==='ABORTED'||codeName==='FAILED_PRECONDITION')return Object.assign(Error(fallback),{status:409,code:codeName})
@@ -86,7 +87,7 @@ export function createFirestoreClient({projectId,databaseId='(default)',getServi
   const r=await fetch(`${root}/${path}`,{headers:await authHeaders(bearer)})
   if(r.status===404)return {exists:false,data:null,status:404}
   const json=await r.json().catch(()=>({}))
-  if(!r.ok)throw docError(r.status,json,'Unable to load record.')
+  if(!r.ok)throw docError(r.status,json,'Unable to load record.',`GET ${path}`)
   return {exists:true,data:decodeDoc(json),name:json.name,updateTime:json.updateTime,status:200}
  }
 
@@ -96,7 +97,7 @@ export function createFirestoreClient({projectId,databaseId='(default)',getServi
   const json=await r.json().catch(()=>[])
   if(!r.ok){
    const errObj=Array.isArray(json)?json[0]:json
-   throw docError(r.status,errObj,'Unable to load records.')
+   throw docError(r.status,errObj,'Unable to load records.',`QUERY ${structuredQuery?.from?.[0]?.collectionId||''}`)
   }
   return (Array.isArray(json)?json:[]).filter(row=>row.document).map(row=>({
    id:row.document.name.split('/').pop(),
@@ -107,7 +108,7 @@ export function createFirestoreClient({projectId,databaseId='(default)',getServi
  async function commit(writes,bearer){
   const r=await fetch(`${root}:commit`,{method:'POST',headers:await authHeaders(bearer),body:JSON.stringify({writes})})
   const json=await r.json().catch(()=>({}))
-  if(!r.ok)throw docError(r.status,json,'Conflict while saving. Please retry.')
+  if(!r.ok)throw docError(r.status,json,'Conflict while saving. Please retry.','COMMIT')
   return json
  }
 
@@ -116,7 +117,7 @@ export function createFirestoreClient({projectId,databaseId='(default)',getServi
   if(r.status===404)return
   if(!r.ok){
    const json=await r.json().catch(()=>({}))
-   throw docError(r.status,json,'Unable to delete record.')
+   throw docError(r.status,json,'Unable to delete record.',`DELETE ${path}`)
   }
  }
 
@@ -164,11 +165,7 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Authorized director management (Primary Administrator only)
  if(action==='directors.list'){
   const user=await requirePrimaryAdmin()
-  const rows=await store.runQuery({
-   from:[{collectionId:'directors'}],
-   where:{fieldFilter:{field:{fieldPath:'email'},op:'GREATER_THAN',value:{stringValue:''}}},
-   limit:200
-  },user.token)
+  const rows=await store.runQuery({from:[{collectionId:'directors'}],limit:200},user.token)
   const items=rows
    .map(r=>({id:r.id,email:r.data.email,name:r.data.name||'',createdAt:r.data.createdAt||null}))
    .sort((a,b)=>a.email.localeCompare(b.email))
@@ -201,11 +198,7 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Poll Archive
  if(action==='history'){
   const user=await requireDirector()
-  const rows=await store.runQuery({
-   from:[{collectionId:'polls'}],
-   where:{fieldFilter:{field:{fieldPath:'ownerId'},op:'GREATER_THAN',value:{stringValue:''}}},
-   limit:100
-  },user.token)
+  const rows=await store.runQuery({from:[{collectionId:'polls'}],limit:100},user.token)
   const items=rows.map(({id:pid,data:p})=>({
    id:pid,
    title:p.title,
@@ -299,11 +292,7 @@ export async function handleQuorumApi(b,{store,authenticate,extraCreators=[],ip,
  // Delete Poll (Primary Admin retention cleanup)
  if(action==='delete'){
   const user=await requirePrimaryAdmin()
-  const guardRows=await store.runQuery({
-   from:[{collectionId:'entries'}],
-   where:{fieldFilter:{field:{fieldPath:'pollId'},op:'EQUAL',value:{stringValue:id}}},
-   limit:500
-  },user.token,`guards/${id}`).catch(()=>[])
+  const guardRows=await store.runQuery({from:[{collectionId:'entries'}],limit:500},user.token,`guards/${id}`).catch(()=>[])
   for(const g of guardRows){
    await store.deleteDoc(`guards/${id}/entries/${g.id}`,user.token)
   }

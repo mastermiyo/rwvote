@@ -159,7 +159,7 @@ service cloud.firestore {
         isPrimaryAdmin()
         || (isSignedInGoogle() && directorKey(request.auth.token.email) == directorId)
       );
-      allow list: if isPrimaryAdmin() && resource.data.email is string;
+      allow list: if isPrimaryAdmin();
       allow create: if isPrimaryAdmin()
         && isValidDigestId(directorId)
         && isValidDirector(incoming())
@@ -178,7 +178,7 @@ service cloud.firestore {
         isAuthorizedDirector()
         || (resource != null && resource.data.closed == false && request.time.toMillis() < resource.data.end)
       );
-      allow list: if isAuthorizedDirector() && resource.data.ownerId is string;
+      allow list: if isAuthorizedDirector();
       allow create: if isAuthorizedDirector()
         && isValidPollId(pollId)
         && isValidPoll(incoming())
@@ -281,7 +281,7 @@ service cloud.firestore {
     // Write-once HMAC-SHA256 duplicate-prevention markers (zero reads/updates)
     match /guards/{pollId}/entries/{digestId} {
       allow get, update: if false;
-      allow list: if isPrimaryAdmin() && isValidPollId(pollId) && resource.data.pollId == pollId;
+      allow list: if isPrimaryAdmin() && isValidPollId(pollId);
       allow create: if isValidPollId(pollId)
         && isValidDigestId(digestId)
         && isValidGuard(incoming(), pollId)
